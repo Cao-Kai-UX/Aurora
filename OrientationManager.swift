@@ -59,7 +59,6 @@ final class OrientationManager: ObservableObject {
 
     init(faceTracker: FaceTracker) {
         self.faceTracker = faceTracker
-        super.init()
 
         faceTracker.$faceRoll
             .receive(on: DispatchQueue.main)

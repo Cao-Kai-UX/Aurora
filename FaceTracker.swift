@@ -1,5 +1,6 @@
 import ARKit
 import Combine
+import simd
 
 /// ARKit-based face tracking service.
 ///
@@ -56,14 +57,31 @@ final class FaceTracker: NSObject, ObservableObject {
     }
 }
 
+// MARK: - simd_float4x4 Euler Angles Helper
+
+private extension simd_float4x4 {
+    /// Extract roll (z), pitch (x), yaw (y) from a 4x4 transform matrix.
+    var eulerAngles: simd_float3 {
+        // Column-major rotation box:
+        // [ col0.x  col1.x  col2.x ]   [ right_x  up_x  front_x ]
+        // [ col0.y  col1.y  col2.y ] = [ right_y  up_y  front_y ]
+        // [ col0.z  col1.z  col2.z ]   [ right_z  up_z  front_z ]
+        let roll  = atan2(columns.1.x, columns.1.y)  // Z-axis rotation (head tilt)
+        let pitch = asin(-columns.1.z)                 // X-axis rotation (nod)
+        let yaw   = atan2(columns.0.z, columns.2.z)   // Y-axis rotation (head turn)
+        return simd_float3(pitch, yaw, roll)
+    }
+}
+
 // MARK: - ARSessionDelegate
 
 extension FaceTracker: ARSessionDelegate {
     func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         guard let face = anchors.compactMap({ $0 as? ARFaceAnchor }).first else { return }
 
-        let roll = face.transform.eulerAngles.z
-        let yaw  = face.transform.eulerAngles.y
+        let angles = face.transform.eulerAngles
+        let roll = angles.z
+        let yaw  = angles.y
 
         // Smooth yaw for gallery (spring-like low-pass)
         if abs(yawFilter) < 0.001 {

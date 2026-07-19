@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Simple persistence for the "Apple feedback counter".
 ///

@@ -151,52 +151,54 @@ struct AuroraView: View {
         time: TimeInterval,
         rollOffset: CGFloat
     ) {
-        let curtainColors = [
-            [Color(red: 0.25, green: 0.05, blue: 0.5).opacity(0.3),   // Deep purple
-             Color(red: 0.1, green: 0.3, blue: 0.5).opacity(0.15),    // Teal-blue
+        // Explicit type annotation helps the Swift compiler
+        let curtainColors: [[Color]] = [
+            [Color(red: 0.25, green: 0.05, blue: 0.5).opacity(0.3),
+             Color(red: 0.1, green: 0.3, blue: 0.5).opacity(0.15),
              Color.clear],
-            [Color(red: 0.15, green: 0.0, blue: 0.45).opacity(0.25),  // Violet
-             Color(red: 0.3, green: 0.1, blue: 0.5).opacity(0.2),     // Purple
+            [Color(red: 0.15, green: 0.0, blue: 0.45).opacity(0.25),
+             Color(red: 0.3, green: 0.1, blue: 0.5).opacity(0.2),
              Color.clear],
-            [Color(red: 0.05, green: 0.2, blue: 0.4).opacity(0.2),    // Deep teal
-             Color(red: 0.4, green: 0.15, blue: 0.6).opacity(0.15),   // Magenta-purple
+            [Color(red: 0.05, green: 0.2, blue: 0.4).opacity(0.2),
+             Color(red: 0.4, green: 0.15, blue: 0.6).opacity(0.15),
              Color.clear],
-            [Color(red: 0.5, green: 0.3, blue: 0.1).opacity(0.1),     // Warm gold
-             Color(red: 0.2, green: 0.05, blue: 0.4).opacity(0.15),   // Purple
+            [Color(red: 0.5, green: 0.3, blue: 0.1).opacity(0.1),
+             Color(red: 0.2, green: 0.05, blue: 0.4).opacity(0.15),
              Color.clear],
         ]
 
-        let curtainSpeeds = [0.06, 0.04, 0.08, 0.03]
-        let curtainScales = [1.0, 1.3, 0.8, 1.5]
+        let curtainSpeeds: [Double] = [0.06, 0.04, 0.08, 0.03]
+        let curtainScales: [Double] = [1.0, 1.3, 0.8, 1.5]
+        let seeds: [Double] = [auroraSeed1, auroraSeed2, auroraSeed3, auroraSeed1 + 50]
 
         for (index, colors) in curtainColors.enumerated() {
             let speed = curtainSpeeds[index]
             let scale = curtainScales[index]
-            let t = time * speed + [auroraSeed1, auroraSeed2, auroraSeed3, auroraSeed1 + 50][index]
+            let t = time * speed + seeds[index]
 
-            let width = size.width * 1.5 * scale
-            let height = size.height * 0.6 * scale
+            let w = size.width * 1.5 * scale
+            let h = size.height * 0.6 * scale
 
-            let xOffset = sin(t) * width * 0.15 + rollOffset * 0.3
-            let yOffset = cos(t * 0.7 + 1.2) * height * 0.1 + size.height * 0.15
+            let xOff = sin(t) * w * 0.15 + rollOffset * 0.3
+            let yOff = cos(t * 0.7 + 1.2) * h * 0.1 + size.height * 0.15
 
             let rect = CGRect(
-                x: -width * 0.25 + xOffset,
-                y: -height * 0.3 + yOffset,
-                width: width * 1.5,
-                height: height * 1.5
+                x: -w * 0.25 + xOff,
+                y: -h * 0.3 + yOff,
+                width: w * 1.5,
+                height: h * 1.5
             )
 
-            let path = Path(roundedRect: rect, cornerRadius: height * 0.5)
+            let path = Path(roundedRect: rect, cornerRadius: h * 0.5)
+            let gradient = Gradient(colors: colors)
+            let start = CGPoint(x: rect.minX, y: rect.minY)
+            let end = CGPoint(x: rect.maxX, y: rect.maxY)
 
-            // Draw with gradient
-            context.addFilter(.blur(radius: 40 + sin(t * 0.5) * 10))
-            context.fill(path, with: .linearGradient(
-                Gradient(colors: colors),
-                startPoint: CGPoint(x: rect.minX, y: rect.minY),
-                endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
-            ))
-            context.removeFilter(.blur)
+            // drawLayer creates a temporary drawing context with its own filter stack
+            context.drawLayer { layer in
+                layer.addFilter(.blur(radius: 40 + sin(t * 0.5) * 10))
+                layer.fill(path, with: .linearGradient(gradient, startPoint: start, endPoint: end))
+            }
         }
     }
 
@@ -259,9 +261,10 @@ struct AuroraView: View {
             // Glow effect: draw a larger blurred circle underneath
             let glowRect = CGRect(x: xPos - glowSize, y: yBase - glowSize,
                                   width: glowSize * 2, height: glowSize * 2)
-            context.addFilter(.blur(radius: 4 + pulse * 4))
-            context.fill(Path(ellipseIn: glowRect), with: .color(color.opacity(alpha * 0.3)))
-            context.removeFilter(.blur)
+            context.drawLayer { layer in
+                layer.addFilter(.blur(radius: 4 + pulse * 4))
+                layer.fill(Path(ellipseIn: glowRect), with: .color(color.opacity(alpha * 0.3)))
+            }
 
             context.fill(Path(ellipseIn: rect), with: .color(color))
         }
