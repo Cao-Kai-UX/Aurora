@@ -86,14 +86,27 @@ struct StatusOverlay: View {
 
             Spacer()
 
-            // Angle indicator
+            // Angle indicator + calibration button
             HStack(spacing: 4) {
                 Image(systemName: "arrow.trianglehead.clockwise.rotate.90")
                     .font(.caption2)
                 Text(String(format: "%.0f°", orientationManager.smoothedAngleDegrees))
                     .font(.system(.caption, design: .monospaced))
+                    .monospacedDigit()
             }
             .foregroundColor(.white.opacity(0.6))
+
+            // Calibration: hold head in neutral position, tap to set as 0°
+            Button {
+                orientationManager.calibrateToCurrentPosition()
+            } label: {
+                Label("校准", systemImage: "scope")
+                    .font(.system(size: 10, design: .monospaced))
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(orientationManager.calibrationOffsetDegrees == 0 ? .white.opacity(0.35) : .purple)
+            .help("按住当前头位校准为 0°")
 
             Spacer()
 

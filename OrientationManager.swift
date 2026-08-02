@@ -34,31 +34,50 @@ final class OrientationManager: ObservableObject {
 
     // MARK: - Constants
 
-    /// Low-pass filter coefficient (0-1). Lower = smoother but more lag.
-    /// 0.12 → ~140ms time constant at 60fps input
-    private let filterAlpha: Float = 0.12
+    /// Base low-pass filter coefficient (0-1). Lower = smoother but more lag.
+    /// Used when the head is steady.
+    private let filterAlphaBase: Double = 0.15
+
+    /// Max filter coefficient — used when the head is moving fast,
+    /// so the orientation snaps quickly instead of lagging.
+    private let filterAlphaMax: Double = 0.6
 
     /// Hysteresis deadband at each boundary in degrees.
-    /// Total deadband zone width = 12° per boundary.
-    private let deadband: Double = 12
+    private let deadband: Double = 8
 
     // MARK: - Internal State
 
-    private var smoothedRoll: Float = 0
+    /// Smoothed raw angle in [0, 360), kept raw for filter continuity
+    private var smoothedAngle: Double = 0
+    private var hasSmoothedValue: Bool = false
     private var currentOrientation: UIDeviceOrientation = .portrait
     private weak var faceTracker: FaceTracker?
     private var cancellables = Set<AnyCancellable>()
     private var lastApplyTime: Date = .distantPast
 
     /// Minimum interval between orientation applications to prevent rapid flips
-    private let minApplyInterval: TimeInterval = 0.15
+    private let minApplyInterval: TimeInterval = 0.05
 
     weak var orientationController: OrientationController?
+
+    // MARK: - Calibration
+
+    private let calibrationKey = "calibration_offset_degrees"
+
+    /// User-adjustable zero point: the face angle they consider "upright".
+    /// Persisted so it survives relaunches.
+    @Published var calibrationOffsetDegrees: Double {
+        didSet {
+            UserDefaults.standard.set(calibrationOffsetDegrees, forKey: calibrationKey)
+        }
+    }
 
     // MARK: - Init
 
     init(faceTracker: FaceTracker) {
         self.faceTracker = faceTracker
+        let stored = UserDefaults.standard.object(forKey: calibrationKey) as? Double
+        self.calibrationOffsetDegrees = stored ?? 0
 
         faceTracker.$faceRoll
             .receive(on: DispatchQueue.main)
@@ -68,33 +87,58 @@ final class OrientationManager: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Set the current head position as the new "upright" zero.
+    /// Call while holding your head in the position you consider neutral.
+    func calibrateToCurrentPosition() {
+        calibrationOffsetDegrees = smoothedAngle
+        // Re-evaluate immediately
+        let adjusted = (smoothedAngle - calibrationOffsetDegrees + 360).truncatingRemainder(dividingBy: 360)
+        let newOrientation = mapWithHysteresis(angleDeg: adjusted, current: currentOrientation)
+        if newOrientation != currentOrientation {
+            currentOrientation = newOrientation
+            targetOrientation = newOrientation
+            if isLockEnabled {
+                applyOrientation(newOrientation)
+            }
+        }
+    }
+
     // MARK: - Face Roll Processing Pipeline
 
     private func onFaceRollUpdate(_ roll: Float) {
-        // --- Step 1: Normalize ---
-        // Convert from [-π, π] to [0, 360) for easier display
+        // --- Step 1: Normalize to [0, 360) ---
         let normalized = (Double(roll) + .pi) * 180.0 / .pi
-        rawAngleDegrees = normalized
+        let norm360 = (normalized + 360).truncatingRemainder(dividingBy: 360)
+        rawAngleDegrees = norm360
 
-        // --- Step 2: Low-pass filter ---
-        let filtered: Float
-        if abs(smoothedRoll) < 0.001 {
-            // First frame — initialize filter
-            filtered = roll
+        // --- Step 2: Shortest-arc adaptive low-pass filter ---
+        // Works even when the angle wraps around 0°/360° (no 180° swing).
+        // The bigger the head movement, the faster we converge.
+        let diff: Double
+        if !hasSmoothedValue {
+            smoothedAngle = norm360
+            hasSmoothedValue = true
+            diff = 0
         } else {
-            filtered = smoothedRoll * (1 - filterAlpha) + roll * filterAlpha
+            var d = norm360 - smoothedAngle
+            if d > 180 { d -= 360 }
+            if d < -180 { d += 360 }
+            diff = d
         }
-        smoothedRoll = filtered
 
-        let filteredDeg = Double(filtered) * 180.0 / .pi
-        // Normalize filtered to [0, 360) for display
-        let filteredNorm = (filteredDeg + 360).truncatingRemainder(dividingBy: 360)
-        smoothedAngleDegrees = filteredNorm
+        // Adaptive alpha: linear from base (steady) up to max (fast movement)
+        let movement = abs(diff) / 180.0  // 0 = still, 1 = huge move
+        let alpha = filterAlphaBase + movement * (filterAlphaMax - filterAlphaBase)
+        smoothedAngle = (smoothedAngle + diff * alpha + 360).truncatingRemainder(dividingBy: 360)
 
-        // --- Step 3: Hysteresis mapping ---
-        let newOrientation = mapWithHysteresis(angleDeg: filteredNorm, current: currentOrientation)
+        // --- Step 3: Apply calibration offset for display + mapping ---
+        let adjusted = (smoothedAngle - calibrationOffsetDegrees + 360).truncatingRemainder(dividingBy: 360)
+        smoothedAngleDegrees = adjusted
 
-        // --- Step 4: Apply if changed ---
+        // --- Step 4: Hysteresis mapping ---
+        let newOrientation = mapWithHysteresis(angleDeg: adjusted, current: currentOrientation)
+
+        // --- Step 5: Apply if changed ---
         if newOrientation != currentOrientation {
             currentOrientation = newOrientation
             targetOrientation = newOrientation
